@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>UGC NET Literature</title>
+
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans&display=swap" rel="stylesheet"/>
+
+<style>
+body { font-family: 'DM Sans'; margin:0; background:#faf7f2; }
+
+header{
+  background:#1a1208; color:white;
+  padding:20px; display:flex; justify-content:space-between;
+}
+
+.controls{
+  padding:10px; background:#f2ede3;
+  display:flex; gap:10px; flex-wrap:wrap;
+}
+
+.topic-bar{
+  padding:10px; display:flex; gap:5px; flex-wrap:wrap;
+}
+
+.topic-pill{
+  padding:5px 10px; border:1px solid #ddd; cursor:pointer;
+}
+.topic-pill.active{ background:#8b3a1a; color:white; }
+
+main{ max-width:900px; margin:auto; padding:20px; }
+
+.q-card{ background:white; border:1px solid #ddd; margin-bottom:10px; }
+.q-card-head{ padding:10px; }
+
+.q-options{
+  padding:10px;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:5px;
+}
+
+.opt{ border:1px solid #ddd; padding:5px; cursor:pointer; }
+.correct{ background:#c8e6c9; }
+.wrong{ background:#ffcdd2; }
+
+.q-answer{ padding:10px; display:none; }
+
+@media(max-width:768px){
+  .q-options{ grid-template-columns:1fr; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h2>UGC NET Literature</h2>
+  <div><strong id="total-count">0</strong> Questions</div>
+</header>
+
+<div class="controls">
+  <input id="search" placeholder="Search"/>
+  <select id="year-filter"><option value="">All Years</option></select>
+</div>
+
+<div class="topic-bar" id="topic-bar">
+  <button class="topic-pill active" data-topic="All">All</button>
+  <button class="topic-pill" data-topic="Theory">Theory</button>
+  <button class="topic-pill" data-topic="British">British</button>
+  <button class="topic-pill" data-topic="Indian">Indian</button>
+  <button class="topic-pill" data-topic="American">American</button>
+  <button class="topic-pill" data-topic="Postcolonial">Postcolonial</button>
+  <button class="topic-pill" data-topic="Linguistics">Linguistics</button>
+</div>
+
+<div class="controls">
+  <input type="number" id="test-count" placeholder="No. of Questions"/>
+
+  <div id="test-topics">
+    <label><input type="checkbox" value="Theory"> Theory</label>
+    <label><input type="checkbox" value="British"> British</label>
+    <label><input type="checkbox" value="Indian"> Indian</label>
+    <label><input type="checkbox" value="American"> American</label>
+    <label><input type="checkbox" value="Postcolonial"> Postcolonial</label>
+    <label><input type="checkbox" value="Linguistics"> Linguistics</label>
+  </div>
+
+  <button onclick="startTest()">Start Test</button>
+</div>
+
+<main>
+  <div id="q-list"></div>
+  <div id="pagination"></div>
+</main>
+
+<script>
+let questions=[];
+let currentPage=1;
+const perPage=20;
+let activeTopic='All';
+
+let testMode=false;
+let testQuestions=[];
+
+// LOAD
+async function loadQuestions(){
+  const res=await fetch('questions.json');
+  questions=await res.json();
+
+  populateYears();
+  render();
+}
+
+// YEARS
+function populateYears(){
+  let years=[...new Set(questions.map(q=>q.year))].sort((a,b)=>b-a);
+  let sel=document.getElementById('year-filter');
+
+  years.forEach(y=>{
+    let o=document.createElement('option');
+    o.value=y;o.textContent=y;
+    sel.appendChild(o);
+  });
+}
+
+// 🔥 FLEXIBLE FILTER FUNCTION
+function matchTopic(qTopic, selected){
+  if(selected === 'All') return true;
+
+  let qt = (qTopic || '').toLowerCase();
+  let st = selected.toLowerCase();
+
+  return qt.includes(st);
+}
+
+// RENDER
+function render(){
+  if(testMode) return renderTest();
+
+  document.getElementById('total-count').innerText=questions.length;
+
+  let search=document.getElementById('search').value.toLowerCase();
+  let year=document.getElementById('year-filter').value;
+
+  let filtered=questions.filter(q=>{
+    if(!matchTopic(q.topic, activeTopic)) return false;
+    if(year && String(q.year)!==year) return false;
+    if(search && !q.q.toLowerCase().includes(search)) return false;
+    return true;
+  });
+
+  let start=(currentPage-1)*perPage;
+  let page=filtered.slice(start,start+perPage);
+
+  document.getElementById('q-list').innerHTML=page.map((q,i)=>`
+    <div class="q-card">
+      <div class="q-card-head"><b>${start+i+1}</b> ${q.q}</div>
+
+      <div class="q-options">
+        ${q.opts.map((o,oi)=>`
+          <button class="opt" onclick="check(${q.id},${oi})" id="opt-${q.id}-${oi}">
+            ${o}
+          </button>`).join('')}
+      </div>
+
+      <div class="q-answer" id="ans-${q.id}">
+        ${q.opts[q.ans]} <br>${q.exp}
+      </div>
+    </div>
+  `).join('');
+
+  renderPagination(filtered.length);
+}
+
+// TEST MODE
+function startTest(){
+  let count=parseInt(document.getElementById('test-count').value);
+
+  let selected=[...document.querySelectorAll('#test-topics input:checked')]
+    .map(x=>x.value);
+
+  let pool=questions.filter(q=>{
+    if(selected.length===0) return true;
+    return selected.some(s => matchTopic(q.topic, s));
+  });
+
+  shuffle(pool);
+  testQuestions=pool.slice(0,count);
+  testMode=true;
+
+  renderTest();
+}
+
+function renderTest(){
+  document.getElementById('q-list').innerHTML=testQuestions.map((q,i)=>`
+    <div class="q-card">
+      <div class="q-card-head"><b>${i+1}</b> ${q.q}</div>
+
+      <div class="q-options">
+        ${q.opts.map((o,oi)=>`
+          <button class="opt" onclick="check(${q.id},${oi})" id="opt-${q.id}-${oi}">
+            ${o}
+          </button>`).join('')}
+      </div>
+
+      <div class="q-answer" id="ans-${q.id}">
+        ${q.opts[q.ans]} <br>${q.exp}
+      </div>
+    </div>
+  `).join('');
+
+  document.getElementById('pagination').innerHTML=`
+    <button onclick="exitTest()">Exit</button>
+  `;
+}
+
+function exitTest(){
+  testMode=false;
+  render();
+}
+
+// ANSWER
+function check(id,chosen){
+  let q=questions.find(x=>x.id===id);
+
+  for(let i=0;i<4;i++){
+    let b=document.getElementById(`opt-${id}-${i}`);
+    b.classList.remove('correct','wrong');
+
+    if(i===q.ans) b.classList.add('correct');
+    else if(i===chosen) b.classList.add('wrong');
+  }
+
+  document.getElementById(`ans-${id}`).style.display='block';
+}
+
+// PAGINATION
+function renderPagination(total){
+  let pages=Math.ceil(total/perPage);
+  let el=document.getElementById('pagination');
+  el.innerHTML='';
+  for(let i=1;i<=pages;i++){
+    el.innerHTML+=`<button onclick="goPage(${i})">${i}</button>`;
+  }
+}
+
+function goPage(p){currentPage=p;render();}
+
+// EVENTS
+document.getElementById('search').oninput=()=>{currentPage=1;render();}
+document.getElementById('year-filter').onchange=()=>{currentPage=1;render();}
+
+document.getElementById('topic-bar').onclick=e=>{
+  if(!e.target.dataset.topic) return;
+
+  activeTopic=e.target.dataset.topic;
+  currentPage=1;
+
+  document.querySelectorAll('.topic-pill')
+    .forEach(x=>x.classList.remove('active'));
+
+  e.target.classList.add('active');
+
+  render();
+};
+
+// SHUFFLE
+function shuffle(a){
+  for(let i=a.length-1;i>0;i--){
+    let j=Math.floor(Math.random()*(i+1));
+    [a[i],a[j]]=[a[j],a[i]];
+  }
+}
+
+loadQuestions();
+</script>
+
+</body>
+</html>
